@@ -187,32 +187,6 @@
     </style>
 
     <script>
-      // 1. Enable Cross-Origin Isolation (COOP/COEP) on GitHub Pages so SharedArrayBuffer & WebAssembly threads work
-      (function () {
-        if (window.crossOriginIsolated) return;
-        if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
-        if (sessionStorage.getItem("__coiReloaded") === "1") return;
-
-        navigator.serviceWorker
-          .register("./coi-serviceworker.js")
-          .then((reg) => {
-            if (reg.active && !navigator.serviceWorker.controller) {
-              sessionStorage.setItem("__coiReloaded", "1");
-              window.location.reload();
-            } else if (reg.installing) {
-              reg.installing.addEventListener("statechange", function () {
-                if (this.state === "activated") {
-                  sessionStorage.setItem("__coiReloaded", "1");
-                  window.location.reload();
-                }
-              });
-            }
-          })
-          .catch(() => {});
-      })();
-    </script>
-
-    <script>
       (function () {
         const DOCS_TITLE = "Google Docs";
         const DOCS_ICON = "https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico";
@@ -315,29 +289,12 @@
 
     <script>
       (function () {
-        if (window.__pvzLocalRangeHookInstalled) return;
-        window.__pvzLocalRangeHookInstalled = true;
-
-        const GH_PAGES_BASE = "https://alexboops.github.io/PVZF-Port/";
-        const shardBufferCache = new Map();
-        const shardInflight = new Map();
-
-        function resolveAssetUrl(relPath) {
-          const clean = String(relPath || "").replace(/^\.?\//, "");
-          try {
-            if (window.location && /^https?:/i.test(window.location.protocol)) {
-              return new URL(clean, window.location.href).href;
-            }
-          } catch (e) {}
-          return GH_PAGES_BASE + clean;
-        }
+        if (window.__pvzLoaderInit) return;
+        window.__pvzLoaderInit = true;
 
         window.__pvzLoaderState = {
           phase: "boot",
           pct: 0,
-          dataTotal: 38,
-          dataDone: 0,
-          dataActive: 0,
           sceneUnloaded: false,
           dismissed: false,
           failed: false
@@ -391,241 +348,14 @@
           }, 250);
         };
 
-        function normalizeUrlString(input) {
-          if (typeof input === "string") return input;
-          if (input instanceof URL) return input.href;
-          if (input && typeof input.url === "string") return input.url;
-          return String(input || "");
-        }
-
-        function extractRangeHeader(input, init) {
-          if (init && init.headers) {
-            if (init.headers instanceof Headers) {
-              return init.headers.get("Range") || init.headers.get("range");
-            }
-            if (typeof init.headers === "object") {
-              return init.headers.Range || init.headers.range || null;
-            }
-          }
-          if (input instanceof Request && input.headers) {
-            return input.headers.get("Range") || input.headers.get("range");
-          }
-          return null;
-        }
-
-        function parseByteRange(total, rangeHeader) {
-          if (!rangeHeader) {
-            return { status: 200, statusText: "OK", start: 0, end: Math.max(0, total - 1) };
-          }
-          const m = String(rangeHeader).match(/bytes=(\d+)-(\d*)/i);
-          if (!m) {
-            return { status: 200, statusText: "OK", start: 0, end: Math.max(0, total - 1) };
-          }
-          const start = Math.min(parseInt(m[1], 10), total);
-          const end = m[2] !== "" ? Math.min(parseInt(m[2], 10), Math.max(0, total - 1)) : Math.max(0, total - 1);
-          return {
-            status: 206,
-            statusText: "Partial Content",
-            start,
-            end
-          };
-        }
-
-        function buildSlicedResponse(fullBuf, rangeHeader) {
-          const total = fullBuf.byteLength;
-          const info = parseByteRange(total, rangeHeader);
-          if (info.status === 200) {
-            return new Response(fullBuf, {
-              status: 200,
-              statusText: "OK",
-              headers: {
-                "Content-Type": "application/octet-stream",
-                "Content-Length": String(total),
-                "Accept-Ranges": "bytes"
-              }
-            });
-          }
-
-          const slice = info.end >= info.start ? fullBuf.slice(info.start, info.end + 1) : new ArrayBuffer(0);
-          return new Response(slice, {
-            status: 206,
-            statusText: "Partial Content",
-            headers: {
-              "Content-Type": "application/octet-stream",
-              "Content-Length": String(slice.byteLength),
-              "Content-Range": `bytes ${info.start}-${info.end}/${total}`,
-              "Accept-Ranges": "bytes"
-            }
-          });
-        }
-
+        // Silence optional missing assets on GitHub Pages
         const baseFetch = window.fetch.bind(window);
-
-        async function loadSameOriginShard(cleanUrl, label) {
-          if (shardBufferCache.has(cleanUrl)) {
-            return shardBufferCache.get(cleanUrl);
-          }
-          if (shardInflight.has(cleanUrl)) {
-            return shardInflight.get(cleanUrl);
-          }
-
-          const st = window.__pvzLoaderState;
-          const promise = (async () => {
-            if (!st.dismissed && !st.failed) {
-              st.dataActive++;
-              const denom = Math.max(st.dataTotal, st.dataDone + st.dataActive);
-              const pct = 75 + (st.dataDone / denom) * 18;
-              window.__setPvzProgress(pct, `Loading game data… ${Math.round(pct)}%`, `Fetching ${label}`);
-            }
-
-            try {
-              // Fetch full file once without a Range header (cache-busted against stale 206 CDN entries)
-              const fetchUrl = cleanUrl + (cleanUrl.includes("?") ? "&" : "?") + "full=1";
-              const res = await baseFetch(fetchUrl, { method: "GET", cache: "force-cache" });
-              if (!res.ok) throw new Error(`HTTP ${res.status} for ${cleanUrl}`);
-              const buf = await res.arrayBuffer();
-              shardBufferCache.set(cleanUrl, buf);
-              return buf;
-            } finally {
-              shardInflight.delete(cleanUrl);
-              if (!st.dismissed && !st.failed) {
-                st.dataActive = Math.max(0, st.dataActive - 1);
-                st.dataDone++;
-                const denom = Math.max(st.dataTotal, st.dataDone + st.dataActive);
-                const pct = 75 + (st.dataDone / denom) * 18;
-                window.__setPvzProgress(
-                  pct,
-                  `Loading game data… ${Math.round(pct)}%`,
-                  `Cached ${st.dataDone}/${denom} data shards`
-                );
-              }
-            }
-          })();
-
-          shardInflight.set(cleanUrl, promise);
-          return promise;
-        }
-
-        // 1. Intercept fetch() for data/* shards & optional missing files
-        window.fetch = async function (input, init) {
-          const rawUrl = normalizeUrlString(input);
-
+        window.fetch = function (input, init) {
+          const rawUrl = typeof input === "string" ? input : (input && input.url) || "";
           if (/(?:^|\/)(?:bootplan\.txt|splash\.png)(?:$|\?)/i.test(rawUrl)) {
-            return new Response("", { status: 404, statusText: "Not Found" });
+            return Promise.resolve(new Response("", { status: 404, statusText: "Not Found" }));
           }
-
-          const dataMatch = rawUrl.match(/(?:^|\/)(data\/[^?#]+)/i);
-          if (dataMatch) {
-            const relPath = dataMatch[1];
-            const cleanUrl = resolveAssetUrl(relPath);
-            const rangeHeader = extractRangeHeader(input, init);
-            const fullBuf = await loadSameOriginShard(cleanUrl, relPath);
-            return buildSlicedResponse(fullBuf, rangeHeader);
-          }
-
           return baseFetch(input, init);
-        };
-
-        // 2. Intercept XMLHttpRequest for data/* shards (UnityKit's AsyncRead uses XHR + Range headers)
-        const origXhrOpen = XMLHttpRequest.prototype.open;
-        const origXhrSetHeader = XMLHttpRequest.prototype.setRequestHeader;
-        const origXhrSend = XMLHttpRequest.prototype.send;
-
-        XMLHttpRequest.prototype.open = function (method, url, asyncFlag, ...rest) {
-          this._pvzMethod = (method || "GET").toUpperCase();
-          this._pvzUrl = normalizeUrlString(url);
-          this._pvzAsync = asyncFlag !== false;
-          this._pvzHeaders = {};
-          const dataMatch = this._pvzUrl.match(/(?:^|\/)(data\/[^?#]+)/i);
-          this._pvzDataRel = dataMatch ? dataMatch[1] : null;
-          return origXhrOpen.call(this, this._pvzMethod, this._pvzUrl, this._pvzAsync, ...rest);
-        };
-
-        XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
-          if (this._pvzHeaders) {
-            this._pvzHeaders[String(name).toLowerCase()] = String(value);
-          }
-          if (!this._pvzDataRel) {
-            return origXhrSetHeader.call(this, name, value);
-          }
-        };
-
-        XMLHttpRequest.prototype.send = function (body) {
-          if (this._pvzDataRel && this._pvzAsync) {
-            const xhr = this;
-            const relPath = this._pvzDataRel;
-            const cleanUrl = resolveAssetUrl(relPath);
-            const rangeHeader = (this._pvzHeaders && this._pvzHeaders["range"]) || null;
-
-            loadSameOriginShard(cleanUrl, relPath)
-              .then((fullBuf) => {
-                const total = fullBuf.byteLength;
-                const info = parseByteRange(total, rangeHeader);
-                const slice =
-                  info.status === 200
-                    ? fullBuf
-                    : info.end >= info.start
-                      ? fullBuf.slice(info.start, info.end + 1)
-                      : new ArrayBuffer(0);
-
-                const respHeaders =
-                  info.status === 206
-                    ? `content-type: application/octet-stream\r\ncontent-length: ${slice.byteLength}\r\ncontent-range: bytes ${info.start}-${info.end}/${total}\r\naccept-ranges: bytes\r\n`
-                    : `content-type: application/octet-stream\r\ncontent-length: ${total}\r\naccept-ranges: bytes\r\n`;
-
-                let payload = slice;
-                if (xhr.responseType === "text" || xhr.responseType === "") {
-                  payload = new TextDecoder().decode(new Uint8Array(slice));
-                } else if (xhr.responseType === "json") {
-                  payload = JSON.parse(new TextDecoder().decode(new Uint8Array(slice)));
-                } else if (xhr.responseType === "blob") {
-                  payload = new Blob([slice]);
-                }
-
-                Object.defineProperties(xhr, {
-                  readyState: { value: 4, configurable: true },
-                  status: { value: info.status, configurable: true },
-                  statusText: { value: info.statusText, configurable: true },
-                  responseURL: { value: cleanUrl, configurable: true },
-                  response: { value: payload, configurable: true },
-                  responseText: {
-                    value: typeof payload === "string" ? payload : "",
-                    configurable: true
-                  }
-                });
-
-                xhr.getResponseHeader = (k) => {
-                  const key = String(k).toLowerCase();
-                  if (key === "content-length") return String(slice.byteLength);
-                  if (key === "content-range" && info.status === 206) {
-                    return `bytes ${info.start}-${info.end}/${total}`;
-                  }
-                  if (key === "content-type") return "application/octet-stream";
-                  if (key === "accept-ranges") return "bytes";
-                  return null;
-                };
-                xhr.getAllResponseHeaders = () => respHeaders;
-
-                if (typeof xhr.onreadystatechange === "function") xhr.onreadystatechange();
-                xhr.dispatchEvent(new Event("readystatechange"));
-                xhr.dispatchEvent(new ProgressEvent("load", { loaded: slice.byteLength, total: slice.byteLength }));
-                xhr.dispatchEvent(new ProgressEvent("loadend", { loaded: slice.byteLength, total: slice.byteLength }));
-              })
-              .catch((err) => {
-                Object.defineProperties(xhr, {
-                  readyState: { value: 4, configurable: true },
-                  status: { value: 0, configurable: true },
-                  statusText: { value: err ? err.message : "Error", configurable: true }
-                });
-                if (typeof xhr.onreadystatechange === "function") xhr.onreadystatechange();
-                xhr.dispatchEvent(new Event("readystatechange"));
-                xhr.dispatchEvent(new ProgressEvent("error"));
-                xhr.dispatchEvent(new ProgressEvent("loadend"));
-              });
-            return;
-          }
-
-          return origXhrSend.call(this, body);
         };
       })();
     </script>
@@ -644,7 +374,7 @@
         <span id="status-title">Plants vs. Zombies RH</span>
         <div id="status">Loading… 0%</div>
         <div id="status-bar-bg"><div id="status-bar-fill"></div></div>
-        <div id="status-sub">Initializing runtime…</div>
+        <div id="status-sub">Initializing service worker…</div>
       </div>
     </div>
 
@@ -659,7 +389,7 @@
           if (st && (st.dismissed || st.failed)) return;
 
           const n = (window.Module && Module.uewPresents) || 0;
-          if (st && st.sceneUnloaded && st.dataActive === 0 && n >= 10) {
+          if (st && st.sceneUnloaded && n >= 10) {
             readyFrames++;
             window.__setPvzProgress(98, "Finalizing shaders & title screen… 98%", "Almost ready…");
             if (readyFrames >= 45 && typeof window.__dismissPvzLoader === "function") {
@@ -800,12 +530,12 @@
             const st = window.__pvzLoaderState;
             if (st && !st.dismissed && !st.failed) {
               if (/Initialize engine version:/i.test(t)) {
-                window.__setPvzProgress(93, "Initializing Unity engine… 93%", "Creating WebGPU / D3D11 device…");
+                window.__setPvzProgress(90, "Initializing Unity engine… 90%", "Creating WebGPU / D3D11 device…");
               } else if (/\[d3d11\] device ready/i.test(t)) {
-                window.__setPvzProgress(95, "Compiling shaders… 95%", "Loading initial scene assets…");
+                window.__setPvzProgress(93, "Compiling shaders… 93%", "Loading initial scene assets…");
               } else if (/UnloadTime:/i.test(t)) {
                 st.sceneUnloaded = true;
-                window.__setPvzProgress(97, "Starting title screen… 97%", "Loading main menu textures…");
+                window.__setPvzProgress(96, "Starting title screen… 96%", "Loading main menu textures…");
               }
             }
           }
@@ -827,7 +557,7 @@
           const st = window.__pvzLoaderState;
           if (st && !st.dismissed && !st.failed) {
             st.phase = "data";
-            window.__setPvzProgress(75, "Loading game data… 75%", "Mounting virtual filesystem…");
+            window.__setPvzProgress(78, "Loading game data… 78%", "Mounting virtual filesystem…");
           }
         }
       };
@@ -849,7 +579,7 @@
                     if (end) break;
                     got += value.length;
                     const mb = Math.round(got / 1048576);
-                    const pct = 8 + (partsDone / parts.length) * 62;
+                    const pct = 8 + (partsDone / parts.length) * 64;
                     window.__setPvzProgress(
                       pct,
                       `Loading engine code… ${Math.round(pct)}%`,
@@ -859,7 +589,7 @@
                   }
                   partsDone++;
                 }
-                window.__setPvzProgress(72, "Compiling WebAssembly… 72%", "Starting runtime…");
+                window.__setPvzProgress(74, "Compiling WebAssembly… 74%", "Starting runtime…");
                 ctl.close();
               } catch (err) {
                 ctl.error(err);
@@ -881,8 +611,33 @@
         };
       }
 
-      window.__setPvzProgress(5, "Downloading WASM chunks… 5%", "Streaming 34 WebAssembly chunks…");
+      // Ensure coi-serviceworker.js v3 is actively controlling the page BEFORE game.js spawns Web Workers
+      (async function ensureSwAndBoot() {
+        if ("serviceWorker" in navigator && window.isSecureContext) {
+          try {
+            const reg = await navigator.serviceWorker.register("./coi-serviceworker.js?v=3");
+            await reg.update().catch(() => {});
+            await navigator.serviceWorker.ready;
+
+            // If the page is not yet controlled by the active v3 worker, reload once so all workers inherit it
+            const activeScript = navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL;
+            if (!activeScript || !activeScript.includes("v=3")) {
+              if (sessionStorage.getItem("__pvzSwV3Reloaded") !== "1") {
+                sessionStorage.setItem("__pvzSwV3Reloaded", "1");
+                window.location.reload();
+                return;
+              }
+            }
+          } catch (e) {
+            console.warn("ServiceWorker registration warning:", e);
+          }
+        }
+
+        window.__setPvzProgress(5, "Downloading WASM chunks… 5%", "Streaming 34 WebAssembly chunks…");
+        const s = document.createElement("script");
+        s.src = "game.js";
+        document.body.appendChild(s);
+      })();
     </script>
-    <script src="game.js"></script>
   </body>
 </html>
