@@ -193,29 +193,6 @@
         if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
         if (sessionStorage.getItem("__coiReloaded") === "1") return;
 
-        const swCode = `
-          self.addEventListener("install", () => self.skipWaiting());
-          self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
-          self.addEventListener("fetch", (e) => {
-            if (e.request.cache === "only-if-cached" && e.request.mode !== "same-origin") return;
-            e.respondWith(
-              fetch(e.request).then((res) => {
-                if (res.status === 0) return res;
-                const headers = new Headers(res.headers);
-                headers.set("Cross-Origin-Embedder-Policy", "require-corp");
-                headers.set("Cross-Origin-Opener-Policy", "same-origin");
-                return new Response(res.body, {
-                  status: res.status,
-                  statusText: res.statusText,
-                  headers
-                });
-              })
-            );
-          });
-        `;
-
-        const swUrl = URL.createObjectURL(new Blob([swCode], { type: "application/javascript" }));
-        // GitHub Pages requires a same-origin file path for ServiceWorker scope; register coi-serviceworker.js if present
         navigator.serviceWorker
           .register("./coi-serviceworker.js")
           .then((reg) => {
@@ -232,7 +209,6 @@
             }
           })
           .catch(() => {});
-        URL.revokeObjectURL(swUrl);
       })();
     </script>
 
@@ -426,9 +402,29 @@
           return null;
         }
 
+        function parseByteRange(total, rangeHeader) {
+          if (!rangeHeader) {
+            return { status: 200, statusText: "OK", start: 0, end: Math.max(0, total - 1), slice: null };
+          }
+          const m = String(rangeHeader).match(/bytes=(\d+)-(\d*)/i);
+          if (!m) {
+            return { status: 200, statusText: "OK", start: 0, end: Math.max(0, total - 1), slice: null };
+          }
+          const start = Math.min(parseInt(m[1], 10), total);
+          const end = m[2] !== "" ? Math.min(parseInt(m[2], 10), Math.max(0, total - 1)) : Math.max(0, total - 1);
+          return {
+            status: 206,
+            statusText: "Partial Content",
+            start,
+            end,
+            slice: null
+          };
+        }
+
         function buildSlicedResponse(fullBuf, rangeHeader) {
           const total = fullBuf.byteLength;
-          if (!rangeHeader) {
+          const info = parseByteRange(total, rangeHeader);
+          if (info.status === 200) {
             return new Response(fullBuf, {
               status: 200,
               statusText: "OK",
@@ -440,21 +436,14 @@
             });
           }
 
-          const m = String(rangeHeader).match(/bytes=(\d+)-(\d*)/i);
-          if (!m) {
-            return new Response(fullBuf, { status: 200 });
-          }
-          const start = Math.min(parseInt(m[1], 10), total);
-          const end = m[2] !== "" ? Math.min(parseInt(m[2], 10), Math.max(0, total - 1)) : Math.max(0, total - 1);
-          const slice = end >= start ? fullBuf.slice(start, end + 1) : new ArrayBuffer(0);
-
+          const slice = info.end >= info.start ? fullBuf.slice(info.start, info.end + 1) : new ArrayBuffer(0);
           return new Response(slice, {
             status: 206,
             statusText: "Partial Content",
             headers: {
               "Content-Type": "application/octet-stream",
               "Content-Length": String(slice.byteLength),
-              "Content-Range": `bytes ${start}-${end}/${total}`,
+              "Content-Range": `bytes ${info.start}-${info.end}/${total}`,
               "Accept-Ranges": "bytes"
             }
           });
@@ -480,7 +469,9 @@
             }
 
             try {
-              const res = await baseFetch(cleanUrl, { method: "GET" });
+              // Append ?full=1 to bypass any cached 206 partial-range entries on GitHub Pages' CDN
+              const fetchUrl = cleanUrl + (cleanUrl.includes("?") ? "&" : "?") + "full=1";
+              const res = await baseFetch(fetchUrl, { method: "GET", cache: "force-cache" });
               if (!res.ok) throw new Error(`HTTP ${res.status} for ${cleanUrl}`);
               const buf = await res.arrayBuffer();
               shardBufferCache.set(cleanUrl, buf);
@@ -505,15 +496,14 @@
           return promise;
         }
 
+        // 1. Intercept fetch() for data/* shards
         window.fetch = async function (input, init) {
           const rawUrl = normalizeUrlString(input);
 
-          // Silence optional missing assets on GitHub Pages
           if (/(?:^|\/)(?:bootplan\.txt|splash\.png)(?:$|\?)/i.test(rawUrl)) {
             return new Response("", { status: 404, statusText: "Not Found" });
           }
 
-          // Cache same-origin data/* shards once in memory and slice Range requests locally
           const dataMatch = rawUrl.match(/(?:^|\/)(data\/[^?#]+)/i);
           if (dataMatch) {
             const relPath = dataMatch[1];
@@ -524,6 +514,108 @@
           }
 
           return baseFetch(input, init);
+        };
+
+        // 2. Intercept XMLHttpRequest for data/* shards (UnityKit's AsyncRead uses XHR + Range headers!)
+        const origXhrOpen = XMLHttpRequest.prototype.open;
+        const origXhrSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+        const origXhrSend = XMLHttpRequest.prototype.send;
+
+        XMLHttpRequest.prototype.open = function (method, url, asyncFlag, ...rest) {
+          this._pvzMethod = (method || "GET").toUpperCase();
+          this._pvzUrl = normalizeUrlString(url);
+          this._pvzAsync = asyncFlag !== false;
+          this._pvzHeaders = {};
+          const dataMatch = this._pvzUrl.match(/(?:^|\/)(data\/[^?#]+)/i);
+          this._pvzDataRel = dataMatch ? dataMatch[1] : null;
+          return origXhrOpen.call(this, this._pvzMethod, this._pvzUrl, this._pvzAsync, ...rest);
+        };
+
+        XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+          if (this._pvzHeaders) {
+            this._pvzHeaders[String(name).toLowerCase()] = String(value);
+          }
+          if (!this._pvzDataRel) {
+            return origXhrSetHeader.call(this, name, value);
+          }
+        };
+
+        XMLHttpRequest.prototype.send = function (body) {
+          if (this._pvzDataRel && this._pvzAsync) {
+            const xhr = this;
+            const relPath = this._pvzDataRel;
+            const cleanUrl = new URL(relPath, window.location.href).href;
+            const rangeHeader = (this._pvzHeaders && this._pvzHeaders["range"]) || null;
+
+            loadSameOriginShard(cleanUrl, relPath)
+              .then((fullBuf) => {
+                const total = fullBuf.byteLength;
+                const info = parseByteRange(total, rangeHeader);
+                const slice =
+                  info.status === 200
+                    ? fullBuf
+                    : info.end >= info.start
+                      ? fullBuf.slice(info.start, info.end + 1)
+                      : new ArrayBuffer(0);
+
+                const respHeaders =
+                  info.status === 206
+                    ? `content-type: application/octet-stream\r\ncontent-length: ${slice.byteLength}\r\ncontent-range: bytes ${info.start}-${info.end}/${total}\r\naccept-ranges: bytes\r\n`
+                    : `content-type: application/octet-stream\r\ncontent-length: ${total}\r\naccept-ranges: bytes\r\n`;
+
+                let payload = slice;
+                if (xhr.responseType === "text" || xhr.responseType === "") {
+                  payload = new TextDecoder().decode(new Uint8Array(slice));
+                } else if (xhr.responseType === "json") {
+                  payload = JSON.parse(new TextDecoder().decode(new Uint8Array(slice)));
+                } else if (xhr.responseType === "blob") {
+                  payload = new Blob([slice]);
+                }
+
+                Object.defineProperties(xhr, {
+                  readyState: { value: 4, configurable: true },
+                  status: { value: info.status, configurable: true },
+                  statusText: { value: info.statusText, configurable: true },
+                  responseURL: { value: cleanUrl, configurable: true },
+                  response: { value: payload, configurable: true },
+                  responseText: {
+                    value: typeof payload === "string" ? payload : "",
+                    configurable: true
+                  }
+                });
+
+                xhr.getResponseHeader = (k) => {
+                  const key = String(k).toLowerCase();
+                  if (key === "content-length") return String(slice.byteLength);
+                  if (key === "content-range" && info.status === 206) {
+                    return `bytes ${info.start}-${info.end}/${total}`;
+                  }
+                  if (key === "content-type") return "application/octet-stream";
+                  if (key === "accept-ranges") return "bytes";
+                  return null;
+                };
+                xhr.getAllResponseHeaders = () => respHeaders;
+
+                if (typeof xhr.onreadystatechange === "function") xhr.onreadystatechange();
+                xhr.dispatchEvent(new Event("readystatechange"));
+                xhr.dispatchEvent(new ProgressEvent("load", { loaded: slice.byteLength, total: slice.byteLength }));
+                xhr.dispatchEvent(new ProgressEvent("loadend", { loaded: slice.byteLength, total: slice.byteLength }));
+              })
+              .catch((err) => {
+                Object.defineProperties(xhr, {
+                  readyState: { value: 4, configurable: true },
+                  status: { value: 0, configurable: true },
+                  statusText: { value: err ? err.message : "Error", configurable: true }
+                });
+                if (typeof xhr.onreadystatechange === "function") xhr.onreadystatechange();
+                xhr.dispatchEvent(new Event("readystatechange"));
+                xhr.dispatchEvent(new ProgressEvent("error"));
+                xhr.dispatchEvent(new ProgressEvent("loadend"));
+              });
+            return;
+          }
+
+          return origXhrSend.call(this, body);
         };
       })();
     </script>
