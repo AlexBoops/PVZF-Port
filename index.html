@@ -1,136 +1,786 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PlantsVsZombiesRH</title>
-<link rel="icon" href="favicon.ico">
-<style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  canvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; aspect-ratio: 1280 / 720;
-           width: 100%; height: auto; outline: none; }
-  @media (min-aspect-ratio: 1280 / 720) { canvas { width: auto; height: 100%; } }
-  #splash { position: fixed; inset: 0; z-index: 5; background: #000; display: flex; align-items: center; justify-content: center;
-            transition: opacity 0.8s ease; }
-  #splash img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  #splash.gone { opacity: 0; pointer-events: none; }
-  #status { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 6; pointer-events: none;
-            min-width: 260px; padding: 12px 18px 14px; background: #0d0d0fe6; border: 1px solid #26262b; border-radius: 10px;
-            box-shadow: 0 10px 30px #0009; font: 13px "Segoe UI", system-ui, sans-serif; color: #d4d4d8; text-align: center; }
-  #status:empty { display: none; }
-  #status::before { content: "UnityKit"; display: block; margin-bottom: 6px; font: 600 10px "Segoe UI", system-ui, sans-serif;
-                    letter-spacing: 1.6px; text-transform: uppercase; color: #71717a; }
-  #status::after { content: ""; display: block; height: 2px; margin-top: 10px; border-radius: 2px;
-                   background: linear-gradient(90deg, #27272a 0%, #a1a1aa 50%, #27272a 100%); background-size: 200% 100%;
-                   animation: uwbar 1.4s linear infinite; }
-  @keyframes uwbar { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-  #fps { position: fixed; left: 10px; top: 8px; pointer-events: none; display: none; padding: 5px 9px; border-radius: 6px;
-         background: #000000b3; border: 1px solid #ffffff14; color: #f4f4f5; white-space: pre; text-align: right;
-         font: 500 12px/1.35 "Cascadia Mono", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
-</style>
-</head>
-<body>
-<canvas id="canvas" width="1280" height="720" tabindex="0"></canvas>
-<div id="splash"><img src="splash.png" alt="" onerror="this.parentNode.remove()"></div>
-<div id="status">Loading…</div>
-<script>
-  // splash: shown from the first moment while the game downloads and compiles, faded out once the game has drawn its
-  // first frames (its own intro screens follow), and kept up at least 3 s
-  (() => {
-    const el = document.getElementById("splash");
-    if (!el) return;
-    const t0 = performance.now();
-    const tick = () => {
-      const n = (window.Module && Module.uewPresents) || 0;
-      if (n >= 5 && performance.now() - t0 >= 3000) { el.classList.add("gone"); setTimeout(() => el.remove(), 900); return; }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  })();
-</script>
-<div id="fps"></div>
-<script>
-  // frame counter: Ctrl+Shift+F toggles it (remembered), ?fps=1 or ?fps=0 in the address overrides
-  (() => {
-    const el = document.getElementById("fps");
-    let on = false;
-    try { const v = localStorage.getItem("uewFps"); if (v !== null) on = v === "1"; } catch (e) {}
-    const q = new URLSearchParams(location.search).get("fps");
-    if (q !== null) on = q !== "0";
-    const show = () => { el.style.display = on ? "block" : "none"; };
-    show();
-    addEventListener("keydown", e => {
-      if (e.ctrlKey && e.shiftKey && e.code === "KeyF") {
-        on = !on; show();
-        try { localStorage.setItem("uewFps", on ? "1" : "0"); } catch (err) {}
-        e.preventDefault(); e.stopImmediatePropagation();
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#000000" />
+    <title>Google Docs</title>
+    <link rel="icon" href="https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico" type="image/x-icon" />
+    <link rel="shortcut icon" href="https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico" type="image/x-icon" />
+
+    <style>
+      :root {
+        color-scheme: dark;
       }
-    }, true);
-    let last = performance.now(), frames = 0, worst = 0, prev = 0, prevT = last;
-    const tick = now => {
-      const n = (window.Module && Module.uewPresents) || 0;
-      if (n !== prev) { worst = Math.max(worst, now - prevT); prev = n; prevT = now; }
-      if (now - last >= 500) {
-        const fps = (n - frames) * 1000 / (now - last);
-        if (on) el.textContent = `${fps.toFixed(0)} fps
-${fps ? (1000 / fps).toFixed(1) : "0"} ms`;
-        frames = n; last = now; worst = 0;
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
       }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  })();
-</script>
-<script>
-  const status = document.getElementById("status");
-  const parts = ["game.wasm.0", "game.wasm.1", "game.wasm.2", "game.wasm.3", "game.wasm.4", "game.wasm.5", "game.wasm.6", "game.wasm.7", "game.wasm.8", "game.wasm.9", "game.wasm.10", "game.wasm.11", "game.wasm.12", "game.wasm.13", "game.wasm.14", "game.wasm.15", "game.wasm.16", "game.wasm.17", "game.wasm.18", "game.wasm.19", "game.wasm.20", "game.wasm.21", "game.wasm.22", "game.wasm.23", "game.wasm.24", "game.wasm.25", "game.wasm.26", "game.wasm.27", "game.wasm.28", "game.wasm.29", "game.wasm.30", "game.wasm.31", "game.wasm.32", "game.wasm.33"];
-  var Module = {
-    canvas: document.getElementById("canvas"),
-    arguments: ["--image", "/image.bin", "--root", "/game", "--save", "/save/PlantsVsZombiesRH", "--exe", "PlantsVsZombiesRH.exe", "-force-d3d11", "-screen-fullscreen", "0", "-window-mode", "windowed", "-screen-width", "1280", "-screen-height", "720", "-logFile", "-", "-force-gfx-direct", "-job-worker-count", "0"].concat(new URLSearchParams(location.search).getAll("arg")),
-    uewSave: "/save/PlantsVsZombiesRH",
-    uewSeed: {},
-    uewTiers: {},
-    uewAsyncShaders: true,
-    uewDebugPanel: true,
-    uewNetPlaceholders: false,
-    uewCacheMB: 320,
-    uewGpuMB: 1536,
-    print: t => console.log(t),
-    printErr: t => console.log(t),
-    setStatus: t => { if (t) status.textContent = t; },
-    onRuntimeInitialized: () => { status.textContent = ""; },
-  };
-  if (parts.length) {
-    // the parts download together and are fed in order to a streaming compile, which runs while they arrive
-    Module.instantiateWasm = (imports, done) => {
-      let got = 0;
-      const res = parts.map(u => fetch(u));
-      const body = new ReadableStream({
-        async start(ctl) {
-          for (let i = 0; i < res.length; i++) {
-            const r = await res[i];
-            if (!r.ok) throw new Error(`HTTP ${r.status} for ${parts[i]}`);
-            const rd = r.body.getReader();
-            for (;;) {
-              const { done: end, value } = await rd.read();
-              if (end) break;
-              got += value.length;
-              status.textContent = `Loading code ${Math.round(got / 1048576)} MB`;
-              ctl.enqueue(value);
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        background: #000000;
+        color: #ffffff;
+        overflow: hidden;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+
+      #canvas {
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        max-width: 100%;
+        max-height: 100%;
+        aspect-ratio: 1280 / 720;
+        width: 100%;
+        height: auto;
+        outline: none;
+        display: block;
+        background: #000000;
+      }
+
+      @media (min-aspect-ratio: 1280 / 720) {
+        #canvas {
+          width: auto;
+          height: 100%;
+        }
+      }
+
+      #status-wrap {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        background: #000000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        color: #e4e4e7;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        transition: opacity 0.45s ease;
+      }
+
+      #status-wrap.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #status-card {
+        min-width: 320px;
+        max-width: 86vw;
+        padding: 18px 22px 20px;
+        background: rgba(13, 13, 15, 0.96);
+        border: 1px solid #27272a;
+        border-radius: 12px;
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.85);
+      }
+
+      #status-title {
+        display: block;
+        margin-bottom: 8px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1.6px;
+        text-transform: uppercase;
+        color: #a1a1aa;
+      }
+
+      #status {
+        font-size: 14px;
+        font-weight: 600;
+        color: #f4f4f5;
+      }
+
+      #status-bar-bg {
+        width: 100%;
+        height: 7px;
+        margin-top: 12px;
+        background: #27272a;
+        border-radius: 999px;
+        overflow: hidden;
+      }
+
+      #status-bar-fill {
+        width: 0%;
+        height: 100%;
+        background: #facc15;
+        transition: width 0.16s ease;
+      }
+
+      #status-sub {
+        margin-top: 8px;
+        font-size: 11px;
+        color: #71717a;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      #status-wrap.error #status {
+        color: #fca5a5;
+      }
+
+      #status-wrap.error #status-bar-fill {
+        background: #ef4444;
+      }
+
+      #fps {
+        position: fixed;
+        left: 12px;
+        top: 12px;
+        pointer-events: none;
+        display: none;
+        padding: 5px 9px;
+        border-radius: 6px;
+        background: rgba(0, 0, 0, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: #f4f4f5;
+        white-space: pre;
+        text-align: right;
+        z-index: 200;
+        font: 500 12px/1.35 "Cascadia Mono", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #hud-bar {
+        position: fixed !important;
+        top: 12px !important;
+        right: 12px !important;
+        display: flex !important;
+        gap: 8px !important;
+        z-index: 2147483647 !important;
+        opacity: 0.65;
+        transition: opacity 0.2s ease;
+        pointer-events: auto !important;
+      }
+
+      #hud-bar:hover {
+        opacity: 1;
+      }
+
+      .hud-btn {
+        background: rgba(18, 18, 22, 0.92) !important;
+        color: #fff !important;
+        border: 1px solid rgba(250, 204, 21, 0.75) !important;
+        border-radius: 6px !important;
+        padding: 6px 12px !important;
+        font-size: 11px !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.5px !important;
+        cursor: pointer !important;
+        transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+
+      .hud-btn:hover {
+        background: #facc15 !important;
+        color: #111 !important;
+        border-color: #facc15 !important;
+      }
+    </style>
+
+    <script>
+      // 1. Enable Cross-Origin Isolation (COOP/COEP) on GitHub Pages so SharedArrayBuffer & WebAssembly threads work
+      (function () {
+        if (window.crossOriginIsolated) return;
+        if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+        if (sessionStorage.getItem("__coiReloaded") === "1") return;
+
+        const swCode = `
+          self.addEventListener("install", () => self.skipWaiting());
+          self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+          self.addEventListener("fetch", (e) => {
+            if (e.request.cache === "only-if-cached" && e.request.mode !== "same-origin") return;
+            e.respondWith(
+              fetch(e.request).then((res) => {
+                if (res.status === 0) return res;
+                const headers = new Headers(res.headers);
+                headers.set("Cross-Origin-Embedder-Policy", "require-corp");
+                headers.set("Cross-Origin-Opener-Policy", "same-origin");
+                return new Response(res.body, {
+                  status: res.status,
+                  statusText: res.statusText,
+                  headers
+                });
+              })
+            );
+          });
+        `;
+
+        const swUrl = URL.createObjectURL(new Blob([swCode], { type: "application/javascript" }));
+        // GitHub Pages requires a same-origin file path for ServiceWorker scope; register coi-serviceworker.js if present
+        navigator.serviceWorker
+          .register("./coi-serviceworker.js")
+          .then((reg) => {
+            if (reg.active && !navigator.serviceWorker.controller) {
+              sessionStorage.setItem("__coiReloaded", "1");
+              window.location.reload();
+            } else if (reg.installing) {
+              reg.installing.addEventListener("statechange", function () {
+                if (this.state === "activated") {
+                  sessionStorage.setItem("__coiReloaded", "1");
+                  window.location.reload();
+                }
+              });
+            }
+          })
+          .catch(() => {});
+        URL.revokeObjectURL(swUrl);
+      })();
+    </script>
+
+    <script>
+      (function () {
+        const DOCS_TITLE = "Google Docs";
+        const DOCS_ICON = "https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico";
+
+        function ensureCloak(doc) {
+          const d = doc || document;
+          try {
+            if (d.title !== DOCS_TITLE) d.title = DOCS_TITLE;
+            let link = d.querySelector('link[rel="icon"]');
+            if (!link) {
+              link = d.createElement("link");
+              link.rel = "icon";
+              link.href = DOCS_ICON;
+              (d.head || d.documentElement).appendChild(link);
+            } else if (link.href !== DOCS_ICON) {
+              link.href = DOCS_ICON;
+            }
+          } catch (e) {}
+        }
+
+        function ensureHud() {
+          if (!document.body) return;
+          let hud = document.getElementById("hud-bar");
+          if (!hud) {
+            hud = document.createElement("div");
+            hud.id = "hud-bar";
+            hud.innerHTML =
+              '<button class="hud-btn" id="btn-ab" onclick="openCloakedWindow()">about:blank</button>' +
+              '<button class="hud-btn" id="btn-fs" onclick="toggleFullscreen()">Fullscreen</button>';
+            document.body.appendChild(hud);
+          } else if (hud.parentNode !== document.body || document.body.lastElementChild !== hud) {
+            document.body.appendChild(hud);
+          }
+        }
+
+        ensureCloak(document);
+        window.addEventListener("DOMContentLoaded", () => {
+          ensureCloak(document);
+          ensureHud();
+        });
+        window.addEventListener("load", () => {
+          ensureCloak(document);
+          ensureHud();
+        });
+        setInterval(() => {
+          ensureCloak(document);
+          ensureHud();
+        }, 500);
+      })();
+
+      function openCloakedWindow() {
+        const btn = document.getElementById("btn-ab");
+        const win = window.open("about:blank", "_blank");
+        if (!win || win.closed) {
+          if (btn) {
+            btn.textContent = "Allow Popups!";
+            setTimeout(() => {
+              btn.textContent = "about:blank";
+            }, 3000);
+          }
+          return;
+        }
+
+        try {
+          const baseHref = new URL("./", window.location.href).href;
+          const clone = document.documentElement.cloneNode(true);
+          clone.querySelectorAll("#hud-bar").forEach((el) => el.remove());
+          const head = clone.querySelector("head");
+          if (head && !head.querySelector("base")) {
+            const base = document.createElement("base");
+            base.href = baseHref;
+            head.insertBefore(base, head.firstChild);
+          }
+          win.document.open();
+          win.document.write("<!doctype html>\n" + clone.outerHTML);
+          win.document.close();
+          win.document.title = "Google Docs";
+        } catch (e) {}
+      }
+
+      function toggleFullscreen() {
+        const target = document.documentElement;
+        if (!document.fullscreenElement) {
+          const req =
+            target.requestFullscreen ||
+            target.webkitRequestFullscreen ||
+            target.mozRequestFullScreen ||
+            target.msRequestFullscreen;
+          if (req) Promise.resolve(req.call(target)).catch(() => {});
+        } else {
+          const exit =
+            document.exitFullscreen ||
+            document.webkitExitFullscreen ||
+            document.mozCancelFullScreen ||
+            document.msExitFullscreen;
+          if (exit) Promise.resolve(exit.call(target)).catch(() => {});
+        }
+      }
+    </script>
+
+    <script>
+      (function () {
+        if (window.__pvzLocalRangeHookInstalled) return;
+        window.__pvzLocalRangeHookInstalled = true;
+
+        const shardBufferCache = new Map();
+        const shardInflight = new Map();
+
+        window.__pvzLoaderState = {
+          phase: "boot",
+          pct: 0,
+          dataTotal: 38,
+          dataDone: 0,
+          dataActive: 0,
+          sceneUnloaded: false,
+          dismissed: false,
+          failed: false
+        };
+
+        window.__setPvzProgress = function (pct, text, subText) {
+          const st = window.__pvzLoaderState;
+          if (st.dismissed || st.failed) return;
+          const clamped = Math.max(st.pct, Math.min(99, Math.round(pct)));
+          st.pct = clamped;
+          const fill = document.getElementById("status-bar-fill");
+          const statusEl = document.getElementById("status");
+          const subEl = document.getElementById("status-sub");
+          if (fill) fill.style.width = clamped + "%";
+          if (statusEl && text) statusEl.textContent = text;
+          if (subEl && subText !== undefined) subEl.textContent = subText;
+        };
+
+        window.__failPvzLoader = function (reason) {
+          const st = window.__pvzLoaderState;
+          st.failed = true;
+          const wrap = document.getElementById("status-wrap");
+          const statusEl = document.getElementById("status");
+          const subEl = document.getElementById("status-sub");
+          if (wrap) wrap.classList.add("error");
+          if (statusEl) statusEl.textContent = "Failed to initialize game";
+          if (subEl) subEl.textContent = reason || "See console for details";
+        };
+
+        window.__dismissPvzLoader = function () {
+          const st = window.__pvzLoaderState;
+          if (st.dismissed || st.failed) return;
+          st.dismissed = true;
+          st.phase = "ready";
+
+          const fill = document.getElementById("status-bar-fill");
+          const statusEl = document.getElementById("status");
+          const subEl = document.getElementById("status-sub");
+          if (fill) fill.style.width = "100%";
+          if (statusEl) statusEl.textContent = "Ready! 100%";
+          if (subEl) subEl.textContent = "";
+
+          setTimeout(() => {
+            const wrap = document.getElementById("status-wrap");
+            if (wrap) {
+              wrap.classList.add("hidden");
+              setTimeout(() => wrap.remove(), 480);
+            }
+            const c = document.getElementById("canvas");
+            if (c) c.focus();
+          }, 250);
+        };
+
+        function normalizeUrlString(input) {
+          if (typeof input === "string") return input;
+          if (input instanceof URL) return input.href;
+          if (input && typeof input.url === "string") return input.url;
+          return String(input || "");
+        }
+
+        function extractRangeHeader(input, init) {
+          if (init && init.headers) {
+            if (init.headers instanceof Headers) {
+              return init.headers.get("Range") || init.headers.get("range");
+            }
+            if (typeof init.headers === "object") {
+              return init.headers.Range || init.headers.range || null;
             }
           }
-          status.textContent = "Compiling…";
-          ctl.close();
+          if (input instanceof Request && input.headers) {
+            return input.headers.get("Range") || input.headers.get("range");
+          }
+          return null;
         }
-      });
-      WebAssembly.instantiateStreaming(new Response(body, { headers: { "Content-Type": "application/wasm" } }), imports)
-        .then(r => done(r.instance, r.module))
-        .catch(e => { status.textContent = "Failed to load: " + e.message; });
-      return {};
-    };
-  }
-</script>
-<script src="game.js"></script>
-</body>
+
+        function buildSlicedResponse(fullBuf, rangeHeader) {
+          const total = fullBuf.byteLength;
+          if (!rangeHeader) {
+            return new Response(fullBuf, {
+              status: 200,
+              statusText: "OK",
+              headers: {
+                "Content-Type": "application/octet-stream",
+                "Content-Length": String(total),
+                "Accept-Ranges": "bytes"
+              }
+            });
+          }
+
+          const m = String(rangeHeader).match(/bytes=(\d+)-(\d*)/i);
+          if (!m) {
+            return new Response(fullBuf, { status: 200 });
+          }
+          const start = Math.min(parseInt(m[1], 10), total);
+          const end = m[2] !== "" ? Math.min(parseInt(m[2], 10), Math.max(0, total - 1)) : Math.max(0, total - 1);
+          const slice = end >= start ? fullBuf.slice(start, end + 1) : new ArrayBuffer(0);
+
+          return new Response(slice, {
+            status: 206,
+            statusText: "Partial Content",
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "Content-Length": String(slice.byteLength),
+              "Content-Range": `bytes ${start}-${end}/${total}`,
+              "Accept-Ranges": "bytes"
+            }
+          });
+        }
+
+        const baseFetch = window.fetch.bind(window);
+
+        async function loadSameOriginShard(cleanUrl, label) {
+          if (shardBufferCache.has(cleanUrl)) {
+            return shardBufferCache.get(cleanUrl);
+          }
+          if (shardInflight.has(cleanUrl)) {
+            return shardInflight.get(cleanUrl);
+          }
+
+          const st = window.__pvzLoaderState;
+          const promise = (async () => {
+            if (!st.dismissed && !st.failed) {
+              st.dataActive++;
+              const denom = Math.max(st.dataTotal, st.dataDone + st.dataActive);
+              const pct = 75 + (st.dataDone / denom) * 18;
+              window.__setPvzProgress(pct, `Loading game data… ${Math.round(pct)}%`, `Fetching ${label}`);
+            }
+
+            try {
+              const res = await baseFetch(cleanUrl, { method: "GET" });
+              if (!res.ok) throw new Error(`HTTP ${res.status} for ${cleanUrl}`);
+              const buf = await res.arrayBuffer();
+              shardBufferCache.set(cleanUrl, buf);
+              return buf;
+            } finally {
+              shardInflight.delete(cleanUrl);
+              if (!st.dismissed && !st.failed) {
+                st.dataActive = Math.max(0, st.dataActive - 1);
+                st.dataDone++;
+                const denom = Math.max(st.dataTotal, st.dataDone + st.dataActive);
+                const pct = 75 + (st.dataDone / denom) * 18;
+                window.__setPvzProgress(
+                  pct,
+                  `Loading game data… ${Math.round(pct)}%`,
+                  `Cached ${st.dataDone}/${denom} data shards`
+                );
+              }
+            }
+          })();
+
+          shardInflight.set(cleanUrl, promise);
+          return promise;
+        }
+
+        window.fetch = async function (input, init) {
+          const rawUrl = normalizeUrlString(input);
+
+          // Silence optional missing assets on GitHub Pages
+          if (/(?:^|\/)(?:bootplan\.txt|splash\.png)(?:$|\?)/i.test(rawUrl)) {
+            return new Response("", { status: 404, statusText: "Not Found" });
+          }
+
+          // Cache same-origin data/* shards once in memory and slice Range requests locally
+          const dataMatch = rawUrl.match(/(?:^|\/)(data\/[^?#]+)/i);
+          if (dataMatch) {
+            const relPath = dataMatch[1];
+            const cleanUrl = new URL(relPath, window.location.href).href;
+            const rangeHeader = extractRangeHeader(input, init);
+            const fullBuf = await loadSameOriginShard(cleanUrl, relPath);
+            return buildSlicedResponse(fullBuf, rangeHeader);
+          }
+
+          return baseFetch(input, init);
+        };
+      })();
+    </script>
+  </head>
+
+  <body>
+    <div id="hud-bar">
+      <button class="hud-btn" id="btn-ab" onclick="openCloakedWindow()">about:blank</button>
+      <button class="hud-btn" id="btn-fs" onclick="toggleFullscreen()">Fullscreen</button>
+    </div>
+
+    <canvas id="canvas" width="1280" height="720" tabindex="0"></canvas>
+
+    <div id="status-wrap">
+      <div id="status-card">
+        <span id="status-title">Plants vs. Zombies RH</span>
+        <div id="status">Loading… 0%</div>
+        <div id="status-bar-bg"><div id="status-bar-fill"></div></div>
+        <div id="status-sub">Initializing runtime…</div>
+      </div>
+    </div>
+
+    <div id="fps"></div>
+
+    <script>
+      // Keep loader visible until Unity finishes scene startup (UnloadTime logged + frames presenting)
+      (() => {
+        let readyFrames = 0;
+        const tick = () => {
+          const st = window.__pvzLoaderState;
+          if (st && (st.dismissed || st.failed)) return;
+
+          const n = (window.Module && Module.uewPresents) || 0;
+          if (st && st.sceneUnloaded && st.dataActive === 0 && n >= 10) {
+            readyFrames++;
+            window.__setPvzProgress(98, "Finalizing shaders & title screen… 98%", "Almost ready…");
+            if (readyFrames >= 45 && typeof window.__dismissPvzLoader === "function") {
+              window.__dismissPvzLoader();
+              return;
+            }
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      })();
+
+      // Frame counter: Ctrl+Shift+F toggles it (remembered), ?fps=1 or ?fps=0 overrides
+      (() => {
+        const el = document.getElementById("fps");
+        let on = false;
+        try {
+          const v = localStorage.getItem("uewFps");
+          if (v !== null) on = v === "1";
+        } catch (e) {}
+        const q = new URLSearchParams(location.search).get("fps");
+        if (q !== null) on = q !== "0";
+        const show = () => {
+          el.style.display = on ? "block" : "none";
+        };
+        show();
+        addEventListener(
+          "keydown",
+          (e) => {
+            if (e.ctrlKey && e.shiftKey && e.code === "KeyF") {
+              on = !on;
+              show();
+              try {
+                localStorage.setItem("uewFps", on ? "1" : "0");
+              } catch (err) {}
+              e.preventDefault();
+              e.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+        let last = performance.now(),
+          frames = 0;
+        const tick = (now) => {
+          const n = (window.Module && Module.uewPresents) || 0;
+          if (now - last >= 500) {
+            const fps = ((n - frames) * 1000) / (now - last);
+            if (on) el.textContent = `${fps.toFixed(0)} fps\n${fps ? (1000 / fps).toFixed(1) : "0"} ms`;
+            frames = n;
+            last = now;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      })();
+    </script>
+
+    <script>
+      const parts = [
+        "game.wasm.0",
+        "game.wasm.1",
+        "game.wasm.2",
+        "game.wasm.3",
+        "game.wasm.4",
+        "game.wasm.5",
+        "game.wasm.6",
+        "game.wasm.7",
+        "game.wasm.8",
+        "game.wasm.9",
+        "game.wasm.10",
+        "game.wasm.11",
+        "game.wasm.12",
+        "game.wasm.13",
+        "game.wasm.14",
+        "game.wasm.15",
+        "game.wasm.16",
+        "game.wasm.17",
+        "game.wasm.18",
+        "game.wasm.19",
+        "game.wasm.20",
+        "game.wasm.21",
+        "game.wasm.22",
+        "game.wasm.23",
+        "game.wasm.24",
+        "game.wasm.25",
+        "game.wasm.26",
+        "game.wasm.27",
+        "game.wasm.28",
+        "game.wasm.29",
+        "game.wasm.30",
+        "game.wasm.31",
+        "game.wasm.32",
+        "game.wasm.33"
+      ];
+
+      let extraArgs = [];
+      try {
+        extraArgs = new URLSearchParams(location.search).getAll("arg");
+      } catch (e) {}
+
+      var Module = {
+        canvas: document.getElementById("canvas"),
+        arguments: [
+          "--image",
+          "/image.bin",
+          "--root",
+          "/game",
+          "--save",
+          "/save/PlantsVsZombiesRH",
+          "--exe",
+          "PlantsVsZombiesRH.exe",
+          "-force-d3d11",
+          "-screen-fullscreen",
+          "0",
+          "-window-mode",
+          "windowed",
+          "-screen-width",
+          "1280",
+          "-screen-height",
+          "720",
+          "-logFile",
+          "-",
+          "-force-gfx-direct",
+          "-job-worker-count",
+          "0"
+        ].concat(extraArgs),
+        uewSave: "/save/PlantsVsZombiesRH",
+        uewSeed: {},
+        uewTiers: {},
+        uewAsyncShaders: true,
+        uewDebugPanel: true,
+        uewNetPlaceholders: false,
+        uewCacheMB: 320,
+        uewGpuMB: 1536,
+        print: (t) => {
+          console.log(t);
+          if (typeof t === "string") {
+            const st = window.__pvzLoaderState;
+            if (st && !st.dismissed && !st.failed) {
+              if (/Initialize engine version:/i.test(t)) {
+                window.__setPvzProgress(93, "Initializing Unity engine… 93%", "Creating WebGPU / D3D11 device…");
+              } else if (/\[d3d11\] device ready/i.test(t)) {
+                window.__setPvzProgress(95, "Compiling shaders… 95%", "Loading initial scene assets…");
+              } else if (/UnloadTime:/i.test(t)) {
+                st.sceneUnloaded = true;
+                window.__setPvzProgress(97, "Starting title screen… 97%", "Loading main menu textures…");
+              }
+            }
+          }
+        },
+        printErr: (t) => {
+          console.log(t);
+          if (typeof t === "string" && /Fatal error:/i.test(t) && typeof window.__failPvzLoader === "function") {
+            window.__failPvzLoader(t.replace(/^\[messagebox\]\s*/i, ""));
+          }
+        },
+        setStatus: (t) => {
+          const st = window.__pvzLoaderState;
+          if (t && st && !st.dismissed && !st.failed) {
+            const subEl = document.getElementById("status-sub");
+            if (subEl) subEl.textContent = t;
+          }
+        },
+        onRuntimeInitialized: () => {
+          const st = window.__pvzLoaderState;
+          if (st && !st.dismissed && !st.failed) {
+            st.phase = "data";
+            window.__setPvzProgress(75, "Loading game data… 75%", "Mounting virtual filesystem…");
+          }
+        }
+      };
+
+      if (parts.length) {
+        Module.instantiateWasm = (imports, done) => {
+          let got = 0;
+          let partsDone = 0;
+          const res = parts.map((u) => fetch(u));
+          const body = new ReadableStream({
+            async start(ctl) {
+              try {
+                for (let i = 0; i < res.length; i++) {
+                  const r = await res[i];
+                  if (!r.ok) throw new Error(`HTTP ${r.status} for ${parts[i]}`);
+                  const rd = r.body.getReader();
+                  for (;;) {
+                    const { done: end, value } = await rd.read();
+                    if (end) break;
+                    got += value.length;
+                    const mb = Math.round(got / 1048576);
+                    const pct = 8 + (partsDone / parts.length) * 62;
+                    window.__setPvzProgress(
+                      pct,
+                      `Loading engine code… ${Math.round(pct)}%`,
+                      `${mb} MB downloaded (${partsDone + 1}/${parts.length} chunks)`
+                    );
+                    ctl.enqueue(value);
+                  }
+                  partsDone++;
+                }
+                window.__setPvzProgress(72, "Compiling WebAssembly… 72%", "Starting runtime…");
+                ctl.close();
+              } catch (err) {
+                ctl.error(err);
+              }
+            }
+          });
+
+          WebAssembly.instantiateStreaming(
+            new Response(body, { headers: { "Content-Type": "application/wasm" } }),
+            imports
+          )
+            .then((r) => done(r.instance, r.module))
+            .catch((e) => {
+              if (typeof window.__failPvzLoader === "function") {
+                window.__failPvzLoader(e.message);
+              }
+            });
+          return {};
+        };
+      }
+
+      window.__setPvzProgress(5, "Downloading WASM chunks… 5%", "Streaming 34 WebAssembly chunks…");
+    </script>
+    <script src="game.js"></script>
+  </body>
 </html>
